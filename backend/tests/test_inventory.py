@@ -46,6 +46,7 @@ def test_repositor_can_manage_products_and_view_shared_inventory_history(
         "codigo_barras": product["codigo_barras"],
         "precio": "1300.00",
         "stock_actual": 5,
+        "es_pesable": False,
     }
     update = client.put(
         f"/api/productos/{product['id']}",
@@ -53,7 +54,7 @@ def test_repositor_can_manage_products_and_view_shared_inventory_history(
         json=update_payload,
     )
     assert update.status_code == 200
-    assert update.json()["stock_actual"] == 5
+    assert update.json()["stock_actual"] == "5.000"
     assert update.json()["precio"] == "1300.00"
 
     second_update = client.put(
@@ -94,11 +95,11 @@ def test_repositor_can_manage_products_and_view_shared_inventory_history(
     movements = history.json()
     assert len(movements) == 5
     assert movements[0]["change_type"] == "ACTUALIZACION"
-    assert movements[0]["quantity_changed"] == 0
+    assert movements[0]["quantity_changed"] == "0.000"
     assert movements[1]["change_type"] == "ACTUALIZACION"
-    assert movements[1]["quantity_changed"] == -1
+    assert movements[1]["quantity_changed"] == "-1.000"
     assert movements[2]["change_type"] == "REPOSICION"
-    assert movements[2]["quantity_changed"] == 3
+    assert movements[2]["quantity_changed"] == "3.000"
     assert movements[0]["username"] == "repositor"
     assert movements[0]["product_name"] == "Harina"
     assert {
@@ -165,7 +166,7 @@ def test_inventory_stock_update_and_deactivation_are_audited_and_role_protected(
         json={"stock_actual": 9},
     )
     assert stock_update.status_code == 200
-    assert stock_update.json()["stock_actual"] == 9
+    assert stock_update.json()["stock_actual"] == "9.000"
 
     forbidden_stock_update = client.patch(
         f"/api/productos/{product_id}/stock",
@@ -214,6 +215,41 @@ def test_inventory_stock_update_and_deactivation_are_audited_and_role_protected(
         "REPOSICION",
         "CREACION",
     ]
+
+
+def test_weighable_stock_update_preserves_three_decimal_places(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    repositor_headers: dict[str, str],
+) -> None:
+    created = client.post(
+        "/api/productos",
+        headers=admin_headers,
+        json={
+            "nombre": "Fiambre",
+            "precio": "6500.00",
+            "stock_actual": "8.000",
+            "es_pesable": True,
+            "peso_por_barra_kg": "4.000",
+            "cantidad_barras": 2,
+        },
+    )
+    assert created.status_code == 201
+    product_id = created.json()["id"]
+
+    updated = client.patch(
+        f"/api/productos/{product_id}/stock",
+        headers=repositor_headers,
+        json={
+            "stock_actual": "8.000",
+            "peso_por_barra_kg": "4.000",
+            "cantidad_barras": 2,
+        },
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["stock_actual"] == "8.000"
+    assert updated.json()["es_pesable"] is True
 
 
 def test_inventory_pdf_export_is_authenticated_and_contains_active_products(

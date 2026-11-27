@@ -57,7 +57,7 @@ def test_register_sale_decreases_stock(
     sale = response.json()
     assert sale["total"] == "2500.00"
     assert sale["detalles"][0]["producto_id"] == product["id"]
-    assert sale["detalles"][0]["cantidad"] == 2
+    assert sale["detalles"][0]["cantidad"] == "2.000"
 
     history = client.get(
         "/api/ventas/historial",
@@ -72,7 +72,8 @@ def test_register_sale_decreases_stock(
     assert historical_sale["detalles"] == [
         {
             "nombre_producto": "Leche",
-            "cantidad": 2,
+            "cantidad": "2.000",
+            "es_pesable": False,
             "subtotal": "2500.00",
         }
     ]
@@ -81,7 +82,7 @@ def test_register_sale_decreases_stock(
         f"/api/productos/codigo-barras/{product['codigo_barras']}",
     )
     assert product_response.status_code == 200
-    assert product_response.json()["stock_actual"] == 3
+    assert product_response.json()["stock_actual"] == "3.000"
 
     with Session(engine) as db:
         movement = db.scalar(
@@ -210,8 +211,8 @@ def test_insufficient_stock_returns_error_and_rolls_back(
     second_response = client.get(
         f"/api/productos/codigo-barras/{second_product['codigo_barras']}",
     )
-    assert first_response.json()["stock_actual"] == 6
-    assert second_response.json()["stock_actual"] == 1
+    assert first_response.json()["stock_actual"] == "6.000"
+    assert second_response.json()["stock_actual"] == "1.000"
 
     with Session(engine) as db:
         assert db.scalar(select(func.count()).select_from(Venta)) == 0
@@ -232,6 +233,82 @@ def test_sale_with_missing_product_returns_structured_not_found(
         "code": "not_found",
         "detail": "No existe el producto con id 999.",
     }
+
+
+def test_weighable_sale_uses_decimal_stock_and_subtotal(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    cashier_headers: dict[str, str],
+    engine: Engine,
+) -> None:
+    product = create_product(
+        client,
+        admin_headers,
+        name="Queso",
+        barcode="7790000000090",
+        price="8000.00",
+        stock=2,
+    )
+    update = client.put(
+        f"/api/productos/{product['id']}",
+        headers=admin_headers,
+        json={
+            "nombre": "Queso",
+            "descripcion": None,
+            "codigo_barras": "7790000000090",
+            "precio": "8000.00",
+            "stock_actual": "8.000",
+            "es_pesable": True,
+            "peso_por_barra_kg": "4.000",
+            "cantidad_barras": 2,
+        },
+    )
+    assert update.status_code == 200
+
+    response = client.post(
+        "/api/ventas",
+        json={"detalles": [{"producto_id": product["id"], "cantidad": "0.250"}]},
+        headers=cashier_headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["total"] == "2000.00"
+    assert response.json()["detalles"][0]["cantidad"] == "0.250"
+    current = client.get("/api/productos/codigo-barras/7790000000090")
+    assert current.json()["stock_actual"] == "7.750"
+    with Session(engine) as db:
+        movement = db.scalar(
+            select(InventoryMovementModel).where(
+                InventoryMovementModel.change_type == "VENTA",
+                InventoryMovementModel.product_id == product["id"],
+            )
+        )
+        assert movement is not None
+        assert movement.quantity_changed == -0.25
+
+
+def test_unit_sale_rejects_fractional_quantity(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    cashier_headers: dict[str, str],
+) -> None:
+    product = create_product(
+        client,
+        admin_headers,
+        name="Pan",
+        barcode="7790000000091",
+        price="100.00",
+        stock=3,
+    )
+
+    response = client.post(
+        "/api/ventas",
+        json={"detalles": [{"producto_id": product["id"], "cantidad": "0.500"}]},
+        headers=cashier_headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_quantity"
 
 
 def test_admin_sales_reports_aggregate_monthly_and_annual_totals(

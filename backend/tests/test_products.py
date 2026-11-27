@@ -21,7 +21,49 @@ def test_create_product(
     assert product["nombre"] == "Yerba mate"
     assert product["codigo_barras"] == "7791234567890"
     assert product["precio"] == "2450.50"
-    assert product["stock_actual"] == 12
+    assert product["stock_actual"] == "12.000"
+    assert product["es_pesable"] is False
+
+
+def test_create_weighable_product_accepts_fractional_stock(
+    client: TestClient,
+    repositor_headers: dict[str, str],
+) -> None:
+    response = client.post(
+        "/api/productos",
+        json={
+            "nombre": "Queso cremoso",
+            "precio": "8500.00",
+            "stock_actual": "8.000",
+            "es_pesable": True,
+            "peso_por_barra_kg": "4.000",
+            "cantidad_barras": 2,
+        },
+        headers=repositor_headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["stock_actual"] == "8.000"
+    assert response.json()["es_pesable"] is True
+    assert response.json()["peso_por_barra_kg"] == "4.000"
+
+
+def test_unit_product_rejects_fractional_stock(
+    client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    response = client.post(
+        "/api/productos",
+        json={
+            "nombre": "Manzanas por unidad",
+            "precio": "250.00",
+            "stock_actual": "1.500",
+            "es_pesable": False,
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 422
 
 
 def test_duplicate_barcode_returns_structured_conflict(
