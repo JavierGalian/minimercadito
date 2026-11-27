@@ -16,7 +16,7 @@ class InsufficientStockError(ApplicationError):
     status_code = 400
     code = "insufficient_stock"
 
-    def __init__(self, producto_id: int, disponible: int, solicitado: int) -> None:
+    def __init__(self, producto_id: int, disponible: object, solicitado: object) -> None:
         super().__init__(
             f"Stock insuficiente para el producto {producto_id}: "
             f"disponible {disponible}, solicitado {solicitado}."
@@ -24,6 +24,11 @@ class InsufficientStockError(ApplicationError):
         self.producto_id = producto_id
         self.disponible = disponible
         self.solicitado = solicitado
+
+
+class InvalidQuantityError(ApplicationError):
+    status_code = 422
+    code = "invalid_quantity"
 
 
 class ConflictError(ApplicationError):

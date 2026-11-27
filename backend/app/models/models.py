@@ -54,7 +54,21 @@ class Producto(Base):
     descripcion: Mapped[str | None] = mapped_column(Text)
     codigo_barras: Mapped[str | None] = mapped_column(String(64), unique=True)
     precio: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    stock_actual: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    stock_actual: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+        default=Decimal("0.000"),
+    )
+    es_pesable: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    peso_por_barra_kg: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 3),
+        nullable=True,
+    )
     activo: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -129,7 +143,7 @@ class DetalleVenta(Base):
         ForeignKey("productos.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    cantidad: Mapped[int] = mapped_column(Integer, nullable=False)
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     precio_unitario: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     venta: Mapped[Venta] = relationship(back_populates="detalles")
@@ -140,8 +154,12 @@ class DetalleVenta(Base):
         return self.producto.nombre
 
     @property
+    def es_pesable(self) -> bool:
+        return self.producto.es_pesable
+
+    @property
     def subtotal(self) -> Decimal:
-        return self.precio_unitario * self.cantidad
+        return (self.precio_unitario * self.cantidad).quantize(Decimal("0.01"))
 
 
 class InventoryMovementModel(Base):
@@ -165,7 +183,7 @@ class InventoryMovementModel(Base):
         index=True,
     )
     change_type: Mapped[str] = mapped_column(String(16), nullable=False)
-    quantity_changed: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_changed: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

@@ -5,20 +5,134 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+def _resolve_product_stock(
+    stock_actual: Decimal | None,
+    es_pesable: bool,
+    peso_por_barra_kg: Decimal | None,
+    cantidad_barras: Decimal | None,
+    *,
+    require_stock: bool,
+) -> Decimal:
+    if not es_pesable:
+        if peso_por_barra_kg is not None or cantidad_barras is not None:
+            raise ValueError(
+                "El peso por barra y la cantidad de barras solo aplican a productos pesables."
+            )
+        if stock_actual is None:
+            if require_stock:
+                raise ValueError("Indica el stock total del producto.")
+            return Decimal("0")
+        if stock_actual != stock_actual.to_integral_value():
+            raise ValueError("Los productos por unidad requieren un stock entero.")
+        return stock_actual
+
+    if cantidad_barras is not None:
+        if peso_por_barra_kg is None:
+            raise ValueError(
+                "Indica el peso por barra para calcular el stock por cantidad de barras."
+            )
+        total_calculado = (cantidad_barras * peso_por_barra_kg).quantize(Decimal("0.001"))
+        if stock_actual is not None and stock_actual != total_calculado:
+            raise ValueError(
+                "El stock total no coincide con cantidad de barras por peso por barra."
+            )
+        return total_calculado
+
+    if stock_actual is None:
+        if require_stock:
+            raise ValueError("Indica el stock total o la cantidad de barras.")
+        return Decimal("0")
+    return stock_actual
+
+
 class ProductoCreate(BaseModel):
     nombre: str = Field(min_length=1, max_length=150)
     descripcion: str | None = None
     codigo_barras: str | None = Field(default=None, min_length=1, max_length=64)
     precio: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
-    stock_actual: int = Field(default=0, ge=0)
+    stock_actual: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    es_pesable: bool = False
+    peso_por_barra_kg: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    cantidad_barras: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
+    @model_validator(mode="after")
+    def validate_stock_unit(self) -> "ProductoCreate":
+        if (
+            self.cantidad_barras is not None
+            and self.cantidad_barras != self.cantidad_barras.to_integral_value()
+        ):
+            raise ValueError("La cantidad de barras debe ser un número entero.")
+        self.stock_actual = _resolve_product_stock(
+            self.stock_actual,
+            self.es_pesable,
+            self.peso_por_barra_kg,
+            self.cantidad_barras,
+            require_stock=False,
+        )
+        return self
+
 
 class ProductoStockUpdate(BaseModel):
-    stock_actual: int = Field(ge=0)
+    stock_actual: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    peso_por_barra_kg: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    cantidad_barras: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_bar_quantity(self) -> "ProductoStockUpdate":
+        if self.stock_actual is None and self.cantidad_barras is None:
+            raise ValueError("Indica el stock total o la cantidad de barras.")
+        if (
+            self.cantidad_barras is not None
+            and self.cantidad_barras != self.cantidad_barras.to_integral_value()
+        ):
+            raise ValueError("La cantidad de barras debe ser un número entero.")
+        if self.cantidad_barras is not None and self.peso_por_barra_kg is None:
+            raise ValueError(
+                "Indica el peso por barra para calcular el stock por cantidad de barras."
+            )
+        if self.cantidad_barras is not None and self.stock_actual is not None:
+            total_calculado = (
+                self.cantidad_barras * self.peso_por_barra_kg
+            ).quantize(Decimal("0.001"))
+            if self.stock_actual != total_calculado:
+                raise ValueError(
+                    "El stock total no coincide con cantidad de barras por peso por barra."
+                )
+        return self
 
 
 class ProductoUpdate(BaseModel):
@@ -26,9 +140,43 @@ class ProductoUpdate(BaseModel):
     descripcion: str | None
     codigo_barras: str | None = Field(min_length=1, max_length=64)
     precio: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
-    stock_actual: int = Field(ge=0)
+    stock_actual: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    es_pesable: bool
+    peso_por_barra_kg: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
+    cantidad_barras: Decimal | None = Field(
+        default=None,
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+    )
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_stock_unit(self) -> "ProductoUpdate":
+        if (
+            self.cantidad_barras is not None
+            and self.cantidad_barras != self.cantidad_barras.to_integral_value()
+        ):
+            raise ValueError("La cantidad de barras debe ser un número entero.")
+        self.stock_actual = _resolve_product_stock(
+            self.stock_actual,
+            self.es_pesable,
+            self.peso_por_barra_kg,
+            self.cantidad_barras,
+            require_stock=True,
+        )
+        return self
 
 
 class ProductoResponse(BaseModel):
@@ -37,7 +185,9 @@ class ProductoResponse(BaseModel):
     descripcion: str | None
     codigo_barras: str | None
     precio: Decimal
-    stock_actual: int
+    stock_actual: Decimal
+    es_pesable: bool
+    peso_por_barra_kg: Decimal | None
     activo: bool
     creado_en: datetime
     creado_por_id: int | None = None
@@ -51,7 +201,7 @@ class ProductoResponse(BaseModel):
 
 class DetalleVentaCreate(BaseModel):
     producto_id: int = Field(gt=0)
-    cantidad: int = Field(gt=0)
+    cantidad: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -66,7 +216,7 @@ class DetalleVentaResponse(BaseModel):
     id: int
     venta_id: int
     producto_id: int
-    cantidad: int
+    cantidad: Decimal
     precio_unitario: Decimal
 
     model_config = ConfigDict(from_attributes=True)
@@ -83,7 +233,8 @@ class VentaResponse(BaseModel):
 
 class DetalleVentaHistorialResponse(BaseModel):
     nombre_producto: str
-    cantidad: int
+    cantidad: Decimal
+    es_pesable: bool
     subtotal: Decimal
 
     model_config = ConfigDict(from_attributes=True)
@@ -188,7 +339,7 @@ class InventoryMovementResponse(BaseModel):
         "VENTA",
         "BAJA",
     ]
-    quantity_changed: int
+    quantity_changed: Decimal
     created_at: datetime
     product_name: str
     username: str

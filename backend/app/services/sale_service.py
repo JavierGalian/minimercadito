@@ -6,6 +6,7 @@ from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import InsufficientStockError
+from ..core.exceptions import InvalidQuantityError
 from ..models.models import (
     DetalleVenta,
     InventoryMovementModel,
@@ -31,7 +32,7 @@ class SaleService:
         venta_data: VentaCreate,
         usuario_id: int,
     ) -> Venta:
-        cantidades: dict[int, int] = defaultdict(int)
+        cantidades: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
         for detalle in venta_data.detalles:
             cantidades[detalle.producto_id] += detalle.cantidad
 
@@ -43,6 +44,15 @@ class SaleService:
             for producto_id in sorted(cantidades):
                 producto = self.product_repo.get_by_id_for_update(producto_id)
                 cantidad = cantidades[producto_id]
+                for detalle in venta_data.detalles:
+                    if (
+                        detalle.producto_id == producto_id
+                        and not producto.es_pesable
+                        and detalle.cantidad != detalle.cantidad.to_integral_value()
+                    ):
+                        raise InvalidQuantityError(
+                            f"El producto {producto.id} se vende únicamente por unidades."
+                        )
                 if producto.stock_actual < cantidad:
                     raise InsufficientStockError(
                         producto_id,
