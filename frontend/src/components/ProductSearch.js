@@ -1,4 +1,4 @@
-import { formatCurrency } from "../services/format.js";
+import { formatCurrency, formatQuantity } from "../services/format.js";
 
 export function createProductSearch({
   container,
@@ -73,18 +73,20 @@ export function createProductSearch({
       price.textContent = formatCurrency(product.precio);
       const stock = document.createElement("span");
       stock.className = `product-stock ${
-        product.stock_actual === 0 ? "text-danger" : ""
+        Number(product.stock_actual) === 0 ? "text-danger" : ""
       }`;
       stock.textContent =
-        product.stock_actual === 0
+        Number(product.stock_actual) === 0
           ? "Sin stock"
-          : `${product.stock_actual} disponibles`;
+          : product.es_pesable
+            ? `${formatQuantity(product.stock_actual, { isWeighable: true })} kg disponibles`
+            : `${formatQuantity(product.stock_actual)} disponibles`;
       details.append(price, stock);
 
       const addButton = document.createElement("button");
       addButton.type = "button";
       addButton.className = "add-product-button";
-      addButton.disabled = product.stock_actual < 1;
+      addButton.disabled = product.stock_actual < (product.es_pesable ? 0.001 : 1);
       addButton.setAttribute("aria-label", `Agregar ${product.nombre}`);
       addButton.textContent = "+";
       addButton.addEventListener("click", () => onSelect(product));

@@ -11,7 +11,7 @@ import {
   setUnauthorizedHandler,
   updateProduct,
 } from "./services/api.js";
-import { formatCurrency } from "./services/format.js";
+import { formatCurrency, formatQuantity } from "./services/format.js";
 import { createCartTable } from "./components/CartTable.js";
 import { createInventoryForm } from "./components/InventoryForm.js";
 import { createLoginModal } from "./components/LoginModal.js";
@@ -206,13 +206,13 @@ function cartItems() {
 }
 
 function addToCart(product) {
-  if (product.stock_actual < 1) {
+  if (product.stock_actual < (product.es_pesable ? 0.001 : 1)) {
     showNotice(`${product.nombre} no tiene unidades disponibles.`, "error");
     return;
   }
 
   const current = state.cart.get(product.id);
-  const nextQuantity = (current?.quantity ?? 0) + 1;
+  const nextQuantity = (current?.quantity ?? 0) + (product.es_pesable ? 0.001 : 1);
   if (nextQuantity > product.stock_actual) {
     showNotice(`Stock máximo de ${product.nombre}: ${product.stock_actual}.`, "error");
     return;
@@ -230,12 +230,20 @@ function changeQuantity(productId, quantity) {
   const item = state.cart.get(productId);
   if (!item) return;
 
-  if (!Number.isInteger(quantity) || quantity < 1) {
+  const validQuantity = item.product.es_pesable
+    ? quantity >= 0.001 && Number.isFinite(quantity) && Number(quantity.toFixed(3)) === quantity
+    : Number.isInteger(quantity) && quantity >= 1;
+  if (!validQuantity) {
     showNotice("La cantidad debe ser un número entero mayor a cero.", "error");
     return;
   }
   if (quantity > item.product.stock_actual) {
-    showNotice(`Stock disponible: ${item.product.stock_actual}.`, "error");
+    showNotice(
+      `Stock disponible: ${formatQuantity(item.product.stock_actual, {
+        isWeighable: item.product.es_pesable,
+      })}.`,
+      "error",
+    );
     return;
   }
 

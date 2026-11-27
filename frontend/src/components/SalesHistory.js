@@ -1,5 +1,5 @@
 import { getSalesHistory } from "../services/api.js";
-import { formatCurrency } from "../services/format.js";
+import { formatCurrency, formatQuantity } from "../services/format.js";
 
 const PAGE_SIZE = 20;
 
@@ -88,8 +88,9 @@ export function createSalesHistory({ container, onError }) {
       for (const detail of sale.detalles) {
         const detailRow = document.createElement("li");
         const description = document.createElement("span");
-        description.textContent =
-          `${detail.cantidad} × ${detail.nombre_producto}`;
+        description.textContent = `${formatQuantity(detail.cantidad, {
+          isWeighable: detail.es_pesable,
+        })}${detail.es_pesable ? " kg" : ""} \u00D7 ${detail.nombre_producto}`;
         const subtotal = document.createElement("strong");
         subtotal.textContent = formatCurrency(detail.subtotal);
         detailRow.append(description, subtotal);

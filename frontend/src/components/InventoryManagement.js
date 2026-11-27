@@ -1,4 +1,4 @@
-import { formatCurrency } from "../services/format.js";
+import { formatCurrency, formatQuantity } from "../services/format.js";
 
 const dateFormatter = new Intl.DateTimeFormat("es-AR", {
   dateStyle: "medium",
@@ -10,9 +10,11 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "No disponible" : dateFormatter.format(date);
 }
 
-function stockDescription(stock) {
-  if (stock === 0) return "Sin stock";
-  return `${stock} ${stock === 1 ? "unidad" : "unidades"}`;
+function stockDescription(stock, isWeighable) {
+  if (Number(stock) === 0) return "Sin stock";
+  return isWeighable
+    ? `${formatQuantity(stock, { isWeighable: true })} kg`
+    : `${formatQuantity(stock)} ${Number(stock) === 1 ? "unidad" : "unidades"}`;
 }
 
 function createButton(label, className, action, product) {
@@ -106,7 +108,7 @@ export function createInventoryManagement({
       const matchesStock =
         filter === "all" ||
         (filter === "low" && product.stock_actual > 0 && product.stock_actual <= 5) ||
-        (filter === "empty" && product.stock_actual === 0);
+        (filter === "empty" && Number(product.stock_actual) === 0);
       return matchesQuery && matchesStock;
     });
   }
@@ -125,6 +127,23 @@ export function createInventoryManagement({
     productDetails.className = "inventory-table-details";
     productDetails.textContent = product.codigo_barras || "Sin código de barras";
     productCell.append(productName, productDetails);
+    let weighableInput = null;
+    if (isEditing) {
+      weighableInput = document.createElement("input");
+      weighableInput.type = "checkbox";
+      weighableInput.checked = product.es_pesable;
+      weighableInput.dataset.field = "es_pesable";
+      weighableInput.setAttribute("aria-label", `Producto pesable ${product.nombre}`);
+      const weighableLabel = document.createElement("label");
+      weighableLabel.className = "inventory-weighable-toggle";
+      weighableLabel.append(weighableInput, " Pesable / kg");
+      productCell.append(weighableLabel);
+    } else {
+      const unitBadge = document.createElement("span");
+      unitBadge.className = "inventory-unit-badge";
+      unitBadge.textContent = product.es_pesable ? "Pesable · kg" : "Por unidad";
+      productCell.append(unitBadge);
+    }
 
     const priceCell = document.createElement("td");
     if (isEditing) {
@@ -148,7 +167,7 @@ export function createInventoryManagement({
       stockInput.className = "text-input inventory-edit-input";
       stockInput.type = "number";
       stockInput.min = "0";
-      stockInput.step = "1";
+      stockInput.step = product.es_pesable ? "0.001" : "1";
       stockInput.required = true;
       stockInput.value = String(product.stock_actual);
       stockInput.dataset.field = "stock_actual";
@@ -157,16 +176,69 @@ export function createInventoryManagement({
         `Stock final de ${product.nombre}`,
       );
       stockCell.append(stockInput);
+      const referenceFields = document.createElement("div");
+      referenceFields.className = "inventory-reference-fields";
+      const weightInput = document.createElement("input");
+      weightInput.className = "text-input inventory-edit-input";
+      weightInput.type = "number";
+      weightInput.min = "0.001";
+      weightInput.step = "0.001";
+      weightInput.placeholder = "kg/barra";
+      weightInput.value = product.peso_por_barra_kg || "";
+      weightInput.dataset.field = "peso_por_barra_kg";
+      weightInput.setAttribute("aria-label", `Peso por barra de ${product.nombre}`);
+      const barsInput = document.createElement("input");
+      barsInput.className = "text-input inventory-edit-input";
+      barsInput.type = "number";
+      barsInput.min = "1";
+      barsInput.step = "1";
+      barsInput.placeholder = "barras";
+      barsInput.dataset.field = "cantidad_barras";
+      barsInput.setAttribute("aria-label", `Cantidad de barras de ${product.nombre}`);
+      const referenceHelp = document.createElement("small");
+      referenceHelp.className = "inventory-reference-help";
+      referenceFields.append(weightInput, barsInput, referenceHelp);
+      stockCell.append(referenceFields);
+
+      const syncReferenceStock = () => {
+        const barWeight = Number(weightInput.value);
+        const barCount = Number(barsInput.value);
+        const canCalculate =
+          product.es_pesable &&
+          Number.isFinite(barWeight) &&
+          barWeight > 0 &&
+          Number.isInteger(barCount) &&
+          barCount > 0;
+        referenceFields.hidden = !product.es_pesable;
+        stockInput.disabled = canCalculate;
+        if (canCalculate) {
+          stockInput.value = (barWeight * barCount).toFixed(3);
+          referenceHelp.textContent = `${barCount} × ${barWeight.toFixed(3)} kg = ${stockInput.value} kg`;
+        } else {
+          referenceHelp.textContent = "Sin barras: ingresá kg totales.";
+        }
+      };
+      weightInput.addEventListener("input", syncReferenceStock);
+      barsInput.addEventListener("input", syncReferenceStock);
+      syncReferenceStock();
+      weighableInput.addEventListener("change", () => {
+        stockInput.step = weighableInput.checked ? "0.001" : "1";
+        if (!weighableInput.checked) {
+          stockInput.value = String(Math.trunc(Number(stockInput.value) || 0));
+        }
+        product.es_pesable = weighableInput.checked;
+        syncReferenceStock();
+      });
     } else {
       const stockBadge = document.createElement("span");
       stockBadge.className = `stock-badge ${
-        product.stock_actual === 0
+        Number(product.stock_actual) === 0
           ? "stock-empty"
           : product.stock_actual <= 5
             ? "stock-low"
             : "stock-good"
       }`;
-      stockBadge.textContent = stockDescription(product.stock_actual);
+      stockBadge.textContent = stockDescription(product.stock_actual, product.es_pesable);
       stockCell.append(stockBadge);
     }
 
@@ -251,6 +323,12 @@ export function createInventoryManagement({
     const stockInput = row.querySelector('[data-field="stock_actual"]');
     const price = Number(priceInput.value);
     const stock = Number(stockInput.value);
+    const weighableInput = row.querySelector('[data-field="es_pesable"]');
+    const isWeighable = weighableInput.checked;
+    const weightInput = row.querySelector('[data-field="peso_por_barra_kg"]');
+    const barsInput = row.querySelector('[data-field="cantidad_barras"]');
+    const weight = weightInput.value ? Number(weightInput.value) : null;
+    const bars = barsInput.value ? Number(barsInput.value) : null;
 
     if (!Number.isFinite(price) || price <= 0) {
       priceInput.setCustomValidity("Ingresá un precio mayor a cero.");
@@ -258,10 +336,15 @@ export function createInventoryManagement({
       priceInput.setCustomValidity("");
       return;
     }
-    if (!Number.isInteger(stock) || stock < 0) {
+    if ((!isWeighable && !Number.isInteger(stock)) || stock < 0) {
       stockInput.setCustomValidity("Ingresá un stock entero igual o mayor a cero.");
       stockInput.reportValidity();
       stockInput.setCustomValidity("");
+      return;
+    }
+    if (isWeighable && bars !== null &&
+        (!Number.isFinite(weight) || weight <= 0 || !Number.isInteger(bars) || bars <= 0)) {
+      onNotice("Ingresá un peso por barra y una cantidad de barras válidos.", "error");
       return;
     }
 
@@ -274,6 +357,9 @@ export function createInventoryManagement({
         codigo_barras: product.codigo_barras,
         precio: price,
         stock_actual: stock,
+        es_pesable: isWeighable,
+        peso_por_barra_kg: isWeighable ? weight : null,
+        cantidad_barras: isWeighable ? bars : null,
       });
       products = products.map((item) =>
         item.id === updatedProduct.id ? updatedProduct : item,
