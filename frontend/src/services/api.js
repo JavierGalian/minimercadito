@@ -207,6 +207,39 @@ export function createSale(sale) {
   });
 }
 
+export function getCurrentCashRegister() {
+  return request("/caja/actual");
+}
+
+export function getCashRegisterHistory(limit = 50, offset = 0) {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return request(`/caja/historial?${query}`);
+}
+
+export function openCashRegister(monto_apertura) {
+  return request("/caja/apertura", {
+    method: "POST",
+    body: JSON.stringify({ monto_apertura }),
+  });
+}
+
+export function addCashMovement(movement) {
+  return request("/caja/movimientos", {
+    method: "POST",
+    body: JSON.stringify(movement),
+  });
+}
+
+export function closeCashRegister(monto_contado) {
+  return request("/caja/cierre", {
+    method: "POST",
+    body: JSON.stringify({ monto_contado }),
+  });
+}
+
 export function getUsers() {
   return request("/users");
 }

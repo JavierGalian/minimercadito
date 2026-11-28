@@ -843,7 +843,8 @@ kbd {
 }
 
 .sales-history-screen,
-.financial-reports-screen {
+.financial-reports-screen,
+.cash-register-screen {
   width: 100%;
 }
 
@@ -1245,8 +1246,165 @@ kbd {
 
 .sales-history-panel,
 .monthly-report-panel,
-.annual-report-panel {
+.annual-report-panel,
+.cash-register-panel {
   padding: 25px;
+}
+
+.cash-history-section {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid #edf0ec;
+}
+
+.cash-history-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 12px;
+}
+
+.cash-history-heading h3 {
+  margin: 0;
+  color: #344239;
+  font-size: 15px;
+}
+
+.cash-history-note,
+.cash-history-feedback {
+  color: #78827b;
+  font-size: 10px;
+}
+
+.cash-history-feedback {
+  margin: 18px 0 0;
+}
+
+.cash-history-table-wrap {
+  overflow-x: auto;
+}
+
+.cash-history-table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.cash-history-table th,
+.cash-history-table td {
+  padding: 11px 9px;
+  border-top: 1px solid #edf0ec;
+  color: #657168;
+  font-size: 10px;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.cash-history-table th {
+  color: #8a948d;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.cash-history-user {
+  display: block;
+  line-height: 1.5;
+}
+
+.cash-history-table td:last-child {
+  color: #356c4f;
+  font-weight: 800;
+}
+
+.cash-history-table td:last-child.is-negative {
+  color: #a34a40;
+}
+
+.cash-register-state {
+  padding: 7px 9px;
+  color: #356c4f;
+  background: var(--green-soft);
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cash-register-feedback {
+  margin: 0 0 16px;
+  color: #78827b;
+  font-size: 11px;
+}
+
+.cash-register-form {
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+}
+
+.cash-register-form h3 {
+  margin: 0 0 2px;
+  color: #344239;
+  font-size: 12px;
+}
+
+.cash-register-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.cash-register-summary div {
+  display: grid;
+  gap: 5px;
+  padding: 13px;
+  background: #f7f9f6;
+  border: 1px solid #e6ebe5;
+  border-radius: 9px;
+}
+
+.cash-register-summary span {
+  color: #78827b;
+  font-size: 10px;
+}
+
+.cash-register-summary strong {
+  color: #356c4f;
+  font-size: 14px;
+}
+
+.cash-register-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #edf0ec;
+}
+
+.cash-register-movements {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 0;
+  padding: 0;
+  color: #657168;
+  font-size: 10px;
+  list-style: none;
+}
+
+.cash-register-movements li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f2ef;
+}
+
+.cash-register-movements strong {
+  color: #344239;
 }
 
 .secondary-button {
@@ -1682,8 +1840,14 @@ kbd {
   .users-list-panel,
   .sales-history-panel,
   .monthly-report-panel,
-  .annual-report-panel {
+  .annual-report-panel,
+  .cash-register-panel {
     padding: 20px;
+  }
+
+  .cash-register-actions,
+  .cash-register-summary {
+    grid-template-columns: 1fr;
   }
 }
 
