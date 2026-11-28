@@ -226,6 +226,7 @@ class VentaResponse(BaseModel):
     id: int
     fecha: datetime
     total: Decimal
+    turno_caja_id: int | None
     detalles: list[DetalleVentaResponse]
 
     model_config = ConfigDict(from_attributes=True)
@@ -246,6 +247,65 @@ class VentaHistorialResponse(BaseModel):
     total: Decimal
     cajero: str | None
     detalles: list[DetalleVentaHistorialResponse]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AperturaCajaCreate(BaseModel):
+    monto_apertura: Decimal = Field(
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MovimientoCajaCreate(BaseModel):
+    tipo: Literal["INGRESO", "EGRESO"]
+    monto: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    concepto: str | None = Field(default=None, max_length=200)
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class CierreCajaCreate(BaseModel):
+    monto_contado: Decimal = Field(
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MovimientoCajaResponse(BaseModel):
+    id: int
+    turno_id: int
+    usuario_id: int
+    venta_id: int | None
+    tipo: Literal["APERTURA", "INGRESO", "EGRESO", "VENTA", "CIERRE"]
+    monto: Decimal
+    concepto: str | None
+    creado_en: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CajaTurnoResponse(BaseModel):
+    id: int
+    usuario_apertura_id: int
+    usuario_apertura_username: str
+    usuario_cierre_id: int | None
+    usuario_cierre_username: str | None
+    estado: Literal["ABIERTO", "CERRADO"]
+    fecha_apertura: datetime
+    fecha_cierre: datetime | None
+    monto_apertura: Decimal
+    monto_esperado: Decimal | None
+    monto_contado: Decimal | None
+    diferencia: Decimal | None
+    movimientos: list[MovimientoCajaResponse]
 
     model_config = ConfigDict(from_attributes=True)
 

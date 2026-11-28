@@ -40,6 +40,17 @@ class UserModel(Base):
     movimientos_inventario: Mapped[list["InventoryMovementModel"]] = relationship(
         back_populates="usuario",
     )
+    turnos_apertura: Mapped[list["CajaTurno"]] = relationship(
+        back_populates="usuario_apertura",
+        foreign_keys="CajaTurno.usuario_apertura_id",
+    )
+    turnos_cierre: Mapped[list["CajaTurno"]] = relationship(
+        back_populates="usuario_cierre",
+        foreign_keys="CajaTurno.usuario_cierre_id",
+    )
+    movimientos_caja: Mapped[list["MovimientoCaja"]] = relationship(
+        back_populates="usuario",
+    )
 
 
 class Producto(Base):
@@ -101,6 +112,11 @@ class Venta(Base):
         nullable=True,
         index=True,
     )
+    turno_caja_id: Mapped[int | None] = mapped_column(
+        ForeignKey("caja_turnos.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     fecha: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -118,6 +134,7 @@ class Venta(Base):
         order_by="DetalleVenta.id",
     )
     usuario: Mapped[UserModel | None] = relationship(back_populates="ventas")
+    turno_caja: Mapped["CajaTurno | None"] = relationship(back_populates="ventas")
 
     @property
     def cajero(self) -> str | None:
@@ -204,3 +221,121 @@ class InventoryMovementModel(Base):
     @property
     def username(self) -> str:
         return self.usuario.username
+
+
+class CajaTurno(Base):
+    __tablename__ = "caja_turnos"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('ABIERTO', 'CERRADO')",
+            name="ck_caja_turnos_estado_valido",
+        ),
+        CheckConstraint(
+            "monto_apertura >= 0",
+            name="ck_caja_turnos_apertura_no_negativa",
+        ),
+        CheckConstraint(
+            "monto_contado IS NULL OR monto_contado >= 0",
+            name="ck_caja_turnos_contado_no_negativo",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_apertura_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    usuario_cierre_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    estado: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="ABIERTO",
+        server_default="ABIERTO",
+    )
+    fecha_apertura: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    fecha_cierre: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    monto_apertura: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+    monto_esperado: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    monto_contado: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    diferencia: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+
+    usuario_apertura: Mapped[UserModel] = relationship(
+        back_populates="turnos_apertura",
+        foreign_keys=[usuario_apertura_id],
+    )
+    usuario_cierre: Mapped[UserModel | None] = relationship(
+        back_populates="turnos_cierre",
+        foreign_keys=[usuario_cierre_id],
+    )
+    ventas: Mapped[list[Venta]] = relationship(back_populates="turno_caja")
+    movimientos: Mapped[list["MovimientoCaja"]] = relationship(
+        back_populates="turno",
+        order_by="MovimientoCaja.id",
+    )
+
+    @property
+    def usuario_apertura_username(self) -> str:
+        return self.usuario_apertura.username
+
+    @property
+    def usuario_cierre_username(self) -> str | None:
+        return self.usuario_cierre.username if self.usuario_cierre else None
+
+
+class MovimientoCaja(Base):
+    __tablename__ = "movimientos_caja"
+    __table_args__ = (
+        CheckConstraint(
+            "tipo IN ('APERTURA', 'INGRESO', 'EGRESO', 'VENTA', 'CIERRE')",
+            name="ck_movimientos_caja_tipo_valido",
+        ),
+        CheckConstraint(
+            "monto >= 0",
+            name="ck_movimientos_caja_monto_no_negativo",
+        ),
+        CheckConstraint(
+            "tipo IN ('APERTURA', 'CIERRE') OR monto > 0",
+            name="ck_movimientos_caja_operacion_positiva",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    turno_id: Mapped[int] = mapped_column(
+        ForeignKey("caja_turnos.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    venta_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ventas.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    tipo: Mapped[str] = mapped_column(String(10), nullable=False)
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    concepto: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    turno: Mapped[CajaTurno] = relationship(back_populates="movimientos")
+    usuario: Mapped[UserModel] = relationship(back_populates="movimientos_caja")
+    venta: Mapped[Venta | None] = relationship()
