@@ -32,12 +32,27 @@ def create_product(
     return response.json()
 
 
+def open_cash_register(
+    client: TestClient,
+    headers: dict[str, str],
+    amount: str = "0.00",
+) -> dict[str, Any]:
+    response = client.post(
+        "/api/caja/apertura",
+        json={"monto_apertura": amount},
+        headers=headers,
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
 def test_register_sale_decreases_stock(
     client: TestClient,
     admin_headers: dict[str, str],
     cashier_headers: dict[str, str],
     engine: Engine,
 ) -> None:
+    open_cash_register(client, cashier_headers)
     product = create_product(
         client,
         admin_headers,
@@ -101,6 +116,7 @@ def test_cashier_history_only_returns_their_sales(
     admin_headers: dict[str, str],
     cashier_headers: dict[str, str],
 ) -> None:
+    open_cash_register(client, cashier_headers)
     product = create_product(
         client,
         admin_headers,
@@ -130,6 +146,7 @@ def test_cashier_history_only_returns_their_sales(
     second_cashier_headers = {
         "Authorization": f"Bearer {second_login.json()['access_token']}",
     }
+    open_cash_register(client, second_cashier_headers)
 
     cashier_sale = client.post(
         "/api/ventas",
@@ -173,6 +190,7 @@ def test_insufficient_stock_returns_error_and_rolls_back(
     admin_headers: dict[str, str],
     cashier_headers: dict[str, str],
 ) -> None:
+    open_cash_register(client, cashier_headers)
     first_product = create_product(
         client,
         admin_headers,
@@ -222,6 +240,7 @@ def test_sale_with_missing_product_returns_structured_not_found(
     client: TestClient,
     cashier_headers: dict[str, str],
 ) -> None:
+    open_cash_register(client, cashier_headers)
     response = client.post(
         "/api/ventas",
         json={"detalles": [{"producto_id": 999, "cantidad": 1}]},
@@ -241,6 +260,7 @@ def test_weighable_sale_uses_decimal_stock_and_subtotal(
     cashier_headers: dict[str, str],
     engine: Engine,
 ) -> None:
+    open_cash_register(client, cashier_headers)
     product = create_product(
         client,
         admin_headers,
@@ -292,6 +312,7 @@ def test_unit_sale_rejects_fractional_quantity(
     admin_headers: dict[str, str],
     cashier_headers: dict[str, str],
 ) -> None:
+    open_cash_register(client, cashier_headers)
     product = create_product(
         client,
         admin_headers,
@@ -317,6 +338,7 @@ def test_admin_sales_reports_aggregate_monthly_and_annual_totals(
     admin_headers: dict[str, str],
     cashier_headers: dict[str, str],
 ) -> None:
+    open_cash_register(client, cashier_headers)
     product = create_product(
         client,
         admin_headers,
