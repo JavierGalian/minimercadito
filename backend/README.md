@@ -50,3 +50,31 @@ ventas.
 pip install -r requirements-dev.txt
 pytest
 ```
+
+## Productos pesables y caja / arqueo
+
+`Producto` conserva el campo `activo` para la baja logica y admite productos
+pesables con `es_pesable=true`. En ese caso, stock y precio se expresan en kg y
+el stock usa `Numeric(12, 3)`. La reposicion puede recibirse como kg totales o
+calcularse con `cantidad_barras * peso_por_barra_kg`; los valores son positivos
+y admiten hasta tres decimales. Los productos por unidad rechazan cantidades
+fraccionarias. Ventas, stock y subtotales usan `Decimal`.
+
+`CajaTurno` y `MovimientoCaja` conservan la trazabilidad de apertura,
+movimientos manuales y cierre. Las rutas principales son:
+
+- `POST /api/caja/apertura`: abre un turno con monto inicial.
+- `POST /api/caja/movimientos`: registra `INGRESO` o `EGRESO` con monto y
+  concepto.
+- `POST /api/caja/cierre`: guarda efectivo esperado, contado, diferencia y la
+  fecha real de cierre.
+- `GET /api/caja/actual`: consulta el turno abierto propio.
+- `GET /api/caja/historial?limit=50&offset=0`: devuelve solo turnos cerrados y
+  requiere `ADMIN`.
+
+`ADMIN` y `CAJERO` operan su caja; `ADMIN` consulta el historial global. Las
+ventas se asocian al turno abierto dentro de la misma transaccion y se
+mantienen las restricciones RBAC del backend.
+
+Las pruebas cubren productos pesables, cantidades con tres decimales,
+movimientos de inventario, ventas y caja (`test_cash_register.py`).

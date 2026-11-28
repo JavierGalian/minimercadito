@@ -179,6 +179,11 @@ Las siguientes cuentas existen **solo en las pruebas automatizadas** de
 | `GET` | `/api/ventas/historial?limit=50&offset=0` | `ADMIN`, `CAJERO`; el cajero ve solo sus ventas |
 | `GET` | `/api/ventas/reportes/mensual?anio=2026&mes=6` | `ADMIN` |
 | `GET` | `/api/ventas/reportes/anual?anio=2026` | `ADMIN` |
+| `GET` | `/api/caja/actual` | `ADMIN`, `CAJERO`; turno abierto propio |
+| `POST` | `/api/caja/apertura` | `ADMIN`, `CAJERO`; apertura |
+| `POST` | `/api/caja/movimientos` | `ADMIN`, `CAJERO`; `INGRESO`/`EGRESO` |
+| `POST` | `/api/caja/cierre` | `ADMIN`, `CAJERO`; arqueo del turno propio |
+| `GET` | `/api/caja/historial?limit=50&offset=0` | `ADMIN`; solo turnos cerrados |
 | `GET`, `POST` | `/api/users` | `ADMIN` |
 | `PATCH` | `/api/users/{user_id}` | `ADMIN`; actualiza username, rol o contraseña |
 | `DELETE` | `/api/users/{user_id}` | `ADMIN`; desactiva la cuenta |
@@ -244,3 +249,27 @@ pytest
 
 Las pruebas generan sus propias cuentas temporales y usan un secreto JWT
 exclusivo de test.
+
+## Productos pesables, caja y frontend
+
+Los productos pueden marcarse como `es_pesable`. Para ellos el stock se expresa
+en kg con precision de tres decimales y puede reponerse mediante kg totales o
+`cantidad_barras * peso_por_barra_kg`; las ventas aceptan cantidades positivas
+fraccionarias. Los productos por unidad solo aceptan cantidades enteras. La
+logica usa `Decimal` para stock, movimientos y subtotales.
+
+El modulo de Caja / Arqueo usa turnos con apertura, movimientos manuales
+`INGRESO`/`EGRESO`, cierre y diferencia entre efectivo esperado y contado.
+Cada venta se asocia al turno abierto en una transaccion; `ADMIN` puede
+consultar el historial de turnos cerrados.
+
+El frontend se valida con:
+
+```sh
+cd frontend
+npm ci
+npm run build
+```
+
+La interfaz mantiene componentes Vanilla JS modulares y no incorpora escaner
+movil por camara, tuneles externos ni certificados SSL/CA locales.
