@@ -11,8 +11,9 @@ import {
   setUnauthorizedHandler,
   updateProduct,
 } from "./services/api.js";
-import { formatCurrency } from "./services/format.js";
+import { formatCurrency, formatQuantity } from "./services/format.js";
 import { createCartTable } from "./components/CartTable.js";
+import { createCashRegister } from "./components/CashRegister.js";
 import { createInventoryForm } from "./components/InventoryForm.js";
 import { createLoginModal } from "./components/LoginModal.js";
 import { createProductSearch } from "./components/ProductSearch.js";
@@ -47,6 +48,9 @@ app.innerHTML = `
       <button class="nav-tab" id="tab-inventory" type="button" aria-selected="false">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 4.5h14v12H3v-12Zm0 4h14M7 2.5v4m6-4v4m-7 5h2m3 0h2m-7 3h2m3 0h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Inventario
+      </button>
+      <button class="nav-tab" id="tab-cash" type="button" aria-selected="false" hidden>
+        Caja
       </button>
       <button class="nav-tab" id="tab-users" type="button" aria-selected="false" hidden>
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm6.5 0a2.5 2.5 0 1 0 0-5m-11 13v-1.5A4.5 4.5 0 0 1 7.5 11h0a4.5 4.5 0 0 1 4.5 4.5V16H3Zm11-5a4 4 0 0 1 3 3.9V16h-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -98,6 +102,10 @@ app.innerHTML = `
         <div id="product-search"></div>
       </section>
       <section class="panel cart-panel" id="cart-table" aria-label="Carrito de venta"></section>
+    </section>
+
+    <section class="cash-register-screen" id="cash-register-screen" aria-label="Caja y arqueo" hidden>
+      <div id="cash-register"></div>
     </section>
 
     <section class="inventory-screen" id="inventory-screen" aria-label="Inventario" hidden>
@@ -152,6 +160,7 @@ const state = {
   cart: new Map(),
   busy: false,
   user: null,
+  cashTurn: null,
 };
 
 const toast = document.querySelector("#toast");
@@ -206,13 +215,13 @@ function cartItems() {
 }
 
 function addToCart(product) {
-  if (product.stock_actual < 1) {
+  if (product.stock_actual < (product.es_pesable ? 0.001 : 1)) {
     showNotice(`${product.nombre} no tiene unidades disponibles.`, "error");
     return;
   }
 
   const current = state.cart.get(product.id);
-  const nextQuantity = (current?.quantity ?? 0) + 1;
+  const nextQuantity = (current?.quantity ?? 0) + (product.es_pesable ? 0.001 : 1);
   if (nextQuantity > product.stock_actual) {
     showNotice(`Stock máximo de ${product.nombre}: ${product.stock_actual}.`, "error");
     return;
@@ -230,12 +239,20 @@ function changeQuantity(productId, quantity) {
   const item = state.cart.get(productId);
   if (!item) return;
 
-  if (!Number.isInteger(quantity) || quantity < 1) {
+  const validQuantity = item.product.es_pesable
+    ? quantity >= 0.001 && Number.isFinite(quantity) && Number(quantity.toFixed(3)) === quantity
+    : Number.isInteger(quantity) && quantity >= 1;
+  if (!validQuantity) {
     showNotice("La cantidad debe ser un número entero mayor a cero.", "error");
     return;
   }
   if (quantity > item.product.stock_actual) {
-    showNotice(`Stock disponible: ${item.product.stock_actual}.`, "error");
+    showNotice(
+      `Stock disponible: ${formatQuantity(item.product.stock_actual, {
+        isWeighable: item.product.es_pesable,
+      })}.`,
+      "error",
+    );
     return;
   }
 
@@ -258,6 +275,7 @@ function updateSessionUI() {
   const canManageInventory = isAdmin || state.user?.rol === "REPOSITOR";
   const canOperatePos = isAdmin || state.user?.rol === "CAJERO";
   document.querySelector("#tab-pos").hidden = !canOperatePos;
+  document.querySelector("#tab-cash").hidden = !canOperatePos;
   document.querySelector("#tab-inventory").hidden = !canManageInventory;
   document.querySelector("#tab-users").hidden = !isAdmin;
   document.querySelector("#tab-history").hidden = !canOperatePos;
@@ -274,7 +292,8 @@ function updateSessionUI() {
         !document.querySelector("#financial-reports-screen").hidden)) ||
     (!canOperatePos &&
       (!document.querySelector("#pos-screen").hidden ||
-        !document.querySelector("#sales-history-screen").hidden))
+        !document.querySelector("#sales-history-screen").hidden ||
+        !document.querySelector("#cash-register-screen").hidden))
   ) {
     switchView(canManageInventory ? "inventory" : "pos");
   }
@@ -300,7 +319,7 @@ async function activateSession(session) {
   switchView(session.rol === "REPOSITOR" ? "inventory" : "pos");
   updateSessionUI();
   try {
-    await refreshProducts();
+    await Promise.all([refreshProducts(), cashRegister.load()]);
     setConnectionStatus(true);
   } catch (error) {
     if (error.status !== 401) {
@@ -339,6 +358,10 @@ async function handleBarcodeSearch(code) {
 async function submitSale() {
   const items = cartItems();
   if (items.length === 0 || state.busy) return;
+  if (!state.cashTurn) {
+    showNotice("Abrí un turno de caja antes de registrar ventas.", "error");
+    return;
+  }
 
   state.busy = true;
   renderCart();
@@ -363,6 +386,7 @@ async function submitSale() {
       })),
     );
     state.cart.clear();
+    void cashRegister.load();
     showNotice(
       `Venta #${sale.id} registrada por ${formatCurrency(sale.total)}.`,
       "success",
@@ -428,6 +452,15 @@ const cartTable = createCartTable({
   onCheckout: submitSale,
 });
 
+const cashRegister = createCashRegister({
+  container: document.querySelector("#cash-register"),
+  onError: (error) => showNotice(error.message, "error"),
+  getCurrentRole: () => state.user?.rol,
+  onTurnChange: (turn) => {
+    state.cashTurn = turn;
+  },
+});
+
 createInventoryForm({
   container: document.querySelector("#inventory-form"),
   onSubmit: submitProduct,
@@ -458,7 +491,7 @@ function switchView(view) {
   const isForbidden =
     (view === "inventory" && !canManageInventory) ||
     (["users", "reports"].includes(view) && !isAdmin) ||
-    (["pos", "history"].includes(view) && !canOperatePos);
+    (["pos", "cash", "history"].includes(view) && !canOperatePos);
   if (isForbidden) {
     if (state.user) {
       showNotice("Tu rol no tiene permiso para acceder a esta sección.", "error");
@@ -468,16 +501,19 @@ function switchView(view) {
   }
 
   const isPos = view === "pos";
+  const isCash = view === "cash";
   const isInventory = view === "inventory";
   const isUsers = view === "users";
   const isHistory = view === "history";
   const isReports = view === "reports";
   document.querySelector("#pos-screen").hidden = !isPos;
+  document.querySelector("#cash-register-screen").hidden = !isCash;
   document.querySelector("#inventory-screen").hidden = !isInventory;
   document.querySelector("#users-screen").hidden = !isUsers;
   document.querySelector("#sales-history-screen").hidden = !isHistory;
   document.querySelector("#financial-reports-screen").hidden = !isReports;
   document.querySelector("#tab-pos").classList.toggle("is-active", isPos);
+  document.querySelector("#tab-cash").classList.toggle("is-active", isCash);
   document
     .querySelector("#tab-inventory")
     .classList.toggle("is-active", isInventory);
@@ -485,6 +521,7 @@ function switchView(view) {
   document.querySelector("#tab-history").classList.toggle("is-active", isHistory);
   document.querySelector("#tab-reports").classList.toggle("is-active", isReports);
   document.querySelector("#tab-pos").setAttribute("aria-selected", String(isPos));
+  document.querySelector("#tab-cash").setAttribute("aria-selected", String(isCash));
   document
     .querySelector("#tab-inventory")
     .setAttribute("aria-selected", String(isInventory));
@@ -499,6 +536,8 @@ function switchView(view) {
     .setAttribute("aria-selected", String(isReports));
   document.querySelector("#page-title").textContent = isPos
     ? "Punto de venta"
+    : isCash
+      ? "Caja y arqueo"
     : isInventory
       ? "Inventario"
       : isUsers
@@ -508,6 +547,8 @@ function switchView(view) {
           : "Reportes financieros";
   document.querySelector(".page-subtitle").textContent = isPos
     ? "Escaneá, agregá al carrito y cobrá en segundos."
+    : isCash
+      ? "Abrí, controlá y cerrá el turno de efectivo."
     : isInventory
       ? "Mantené tus productos y niveles de stock al día."
       : isUsers
@@ -516,6 +557,7 @@ function switchView(view) {
           ? "Consultá las ventas registradas y sus productos."
           : "Revisá la recaudación mensual y anual.";
   if (isPos) productSearch.focus();
+  if (isCash) void cashRegister.load();
   if (isUsers) void userManagement.load();
   if (isHistory) void salesHistory.load();
   if (isReports) financialReports.load();
@@ -523,6 +565,9 @@ function switchView(view) {
 
 document.querySelector("#tab-pos").addEventListener("click", () => {
   if (state.user?.rol !== "REPOSITOR") switchView("pos");
+});
+document.querySelector("#tab-cash").addEventListener("click", () => {
+  if (["ADMIN", "CAJERO"].includes(state.user?.rol)) switchView("cash");
 });
 document.querySelector("#tab-inventory").addEventListener("click", () => {
   if (["ADMIN", "REPOSITOR"].includes(state.user?.rol)) {
@@ -543,6 +588,7 @@ document.querySelector("#logout-button").addEventListener("click", () => {
   clearAuthSession();
   state.user = null;
   state.cart.clear();
+  state.cashTurn = null;
   renderCart();
   switchView("pos");
   appShell.hidden = true;

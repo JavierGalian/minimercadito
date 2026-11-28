@@ -146,7 +146,14 @@ class InventoryPdfService:
             Paragraph(escape(product.nombre), cell_style),
             Paragraph(escape(product.codigo_barras or "—"), cell_style),
             Paragraph(_format_currency(product.precio), numeric_style),
-            Paragraph(str(product.stock_actual), numeric_style),
+            Paragraph(
+                _format_stock(
+                    product.stock_actual,
+                    product.es_pesable,
+                    product.peso_por_barra_kg,
+                ),
+                numeric_style,
+            ),
         ]
 
 
@@ -155,3 +162,18 @@ def _format_currency(amount: Decimal) -> str:
         f"{amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     )
     return f"$ {formatted}"
+
+
+def _format_stock(
+    amount: Decimal,
+    is_weighable: bool,
+    peso_por_barra_kg: Decimal | None = None,
+) -> str:
+    if not is_weighable:
+        return str(int(amount))
+    formatted = f"{amount:.3f}".rstrip("0").rstrip(".")
+    stock_text = f"{formatted.replace('.', ',')} kg"
+    if peso_por_barra_kg is None:
+        return stock_text
+    bar_text = f"{peso_por_barra_kg:.3f}".rstrip("0").rstrip(".")
+    return f"{stock_text} · barra {bar_text.replace('.', ',')} kg"

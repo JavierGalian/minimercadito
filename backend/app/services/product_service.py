@@ -1,11 +1,18 @@
+from decimal import Decimal, ROUND_HALF_UP
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ..core.exceptions import ApplicationError, ConflictError
+from ..core.exceptions import ApplicationError, ConflictError, InvalidQuantityError
 from ..models.models import InventoryMovementModel, Producto, UserModel
 from ..repositories.product_repo import ProductRepository
-from ..schemas.schemas import ProductoCreate, ProductoResponse, ProductoUpdate
+from ..schemas.schemas import (
+    ProductoCreate,
+    ProductoResponse,
+    ProductoStockUpdate,
+    ProductoUpdate,
+)
 
 
 class ProductService:
@@ -25,7 +32,18 @@ class ProductService:
         datos: ProductoCreate,
         user_id: int,
     ) -> ProductoResponse:
-        producto = Producto(**datos.model_dump())
+        stock, peso_por_barra = self._resolve_stock(
+            stock_actual=datos.stock_actual,
+            es_pesable=datos.es_pesable,
+            peso_por_barra_kg=datos.peso_por_barra_kg,
+            cantidad_barras=datos.cantidad_barras,
+        )
+        producto_data = datos.model_dump(exclude={"cantidad_barras"})
+        producto_data.update(
+            stock_actual=stock,
+            peso_por_barra_kg=peso_por_barra,
+        )
+        producto = Producto(**producto_data)
         try:
             self.product_repo.create(producto)
             self.db.add(
@@ -56,6 +74,17 @@ class ProductService:
     ) -> ProductoResponse:
         try:
             producto = self.product_repo.get_by_id_for_update(product_id)
+            peso_por_barra_input = (
+                datos.peso_por_barra_kg
+                if "peso_por_barra_kg" in datos.model_fields_set
+                else producto.peso_por_barra_kg
+            )
+            stock, peso_por_barra = self._resolve_stock(
+                stock_actual=datos.stock_actual,
+                es_pesable=datos.es_pesable,
+                peso_por_barra_kg=peso_por_barra_input,
+                cantidad_barras=datos.cantidad_barras,
+            )
             if (
                 datos.codigo_barras
                 and datos.codigo_barras != producto.codigo_barras
@@ -66,8 +95,12 @@ class ProductService:
                 )
 
             stock_anterior = producto.stock_actual
-            for campo, valor in datos.model_dump().items():
+            for campo, valor in datos.model_dump(
+                exclude={"cantidad_barras", "stock_actual", "peso_por_barra_kg"},
+            ).items():
                 setattr(producto, campo, valor)
+            producto.stock_actual = stock
+            producto.peso_por_barra_kg = peso_por_barra
             self.db.flush()
 
             diferencia_stock = producto.stock_actual - stock_anterior
@@ -98,13 +131,26 @@ class ProductService:
     def update_stock(
         self,
         product_id: int,
-        nuevo_stock: int,
+        datos: ProductoStockUpdate,
         user_id: int,
     ) -> ProductoResponse:
         try:
             producto = self.product_repo.get_by_id_for_update(product_id)
+            peso_por_barra = (
+                datos.peso_por_barra_kg
+                if datos.peso_por_barra_kg is not None
+                else producto.peso_por_barra_kg
+            )
+            nuevo_stock, nuevo_peso_por_barra = self._resolve_stock(
+                stock_actual=datos.stock_actual,
+                es_pesable=producto.es_pesable,
+                peso_por_barra_kg=peso_por_barra,
+                cantidad_barras=datos.cantidad_barras,
+            )
             diferencia = nuevo_stock - producto.stock_actual
             producto.stock_actual = nuevo_stock
+            if datos.peso_por_barra_kg is not None:
+                producto.peso_por_barra_kg = nuevo_peso_por_barra
             self.db.add(
                 InventoryMovementModel(
                     product_id=producto.id,
@@ -136,7 +182,7 @@ class ProductService:
                     product_id=producto.id,
                     user_id=user_id,
                     change_type="BAJA",
-                    quantity_changed=0,
+                    quantity_changed=Decimal("0"),
                 )
             )
             self.db.commit()
@@ -216,3 +262,42 @@ class ProductService:
             )
             responses.append(ProductoResponse.model_validate(response_data))
         return responses
+
+    @staticmethod
+    def _resolve_stock(
+        *,
+        stock_actual: Decimal | None,
+        es_pesable: bool,
+        peso_por_barra_kg: Decimal | None,
+        cantidad_barras: Decimal | None,
+    ) -> tuple[Decimal, Decimal | None]:
+        if not es_pesable:
+            if peso_por_barra_kg is not None or cantidad_barras is not None:
+                raise InvalidQuantityError(
+                    "El peso por barra y la cantidad de barras solo aplican a productos pesables."
+                )
+            if stock_actual is None:
+                raise InvalidQuantityError("Indica el stock total del producto.")
+            if stock_actual != stock_actual.to_integral_value():
+                raise InvalidQuantityError(
+                    "Los productos por unidad requieren un stock entero."
+                )
+            return stock_actual, None
+
+        if cantidad_barras is not None:
+            if peso_por_barra_kg is None:
+                raise InvalidQuantityError(
+                    "Indica el peso por barra para calcular el stock por cantidad de barras."
+                )
+            total_calculado = (
+                cantidad_barras * peso_por_barra_kg
+            ).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            if stock_actual is not None and stock_actual != total_calculado:
+                raise InvalidQuantityError(
+                    "El stock total no coincide con cantidad de barras por peso por barra."
+                )
+            return total_calculado, peso_por_barra_kg
+
+        if stock_actual is None:
+            raise InvalidQuantityError("Indica el stock total o la cantidad de barras.")
+        return stock_actual, peso_por_barra_kg

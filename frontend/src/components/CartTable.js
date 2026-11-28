@@ -1,4 +1,4 @@
-import { formatCurrency } from "../services/format.js";
+import { formatCurrency, formatQuantity } from "../services/format.js";
 
 export function createCartTable({
   container,
@@ -81,12 +81,15 @@ export function createCartTable({
       const quantityInput = document.createElement("input");
       quantityInput.className = "quantity-input";
       quantityInput.type = "number";
-      quantityInput.min = "1";
+      quantityInput.min = product.es_pesable ? "0.001" : "1";
       quantityInput.max = String(product.stock_actual);
-      quantityInput.step = "1";
-      quantityInput.value = String(quantity);
+      quantityInput.step = product.es_pesable ? "0.001" : "1";
+      quantityInput.value = formatQuantity(quantity, {
+        isWeighable: product.es_pesable,
+      });
       const quantityIsInvalid =
-        product.stock_actual < 1 || quantity > product.stock_actual;
+        product.stock_actual < (product.es_pesable ? 0.001 : 1) ||
+        quantity > product.stock_actual;
       quantityInput.classList.toggle("is-invalid", quantityIsInvalid);
       quantityInput.setAttribute("aria-invalid", String(quantityIsInvalid));
       quantityInput.title = quantityIsInvalid
@@ -99,8 +102,9 @@ export function createCartTable({
       quantityInput.addEventListener("input", () => {
         const value = Number(quantityInput.value);
         const valid =
-          Number.isInteger(value) &&
-          value >= 1 &&
+          (product.es_pesable
+            ? value >= 0.001 && Number(value.toFixed(3)) === value
+            : Number.isInteger(value) && value >= 1) &&
           value <= product.stock_actual;
         quantityInput.classList.toggle("is-invalid", !valid);
         quantityInput.setAttribute("aria-invalid", String(!valid));
@@ -111,8 +115,8 @@ export function createCartTable({
       quantityInput.addEventListener("change", () => {
         const value = Number(quantityInput.value);
         if (
-          !Number.isInteger(value) ||
-          value < 1 ||
+          (!product.es_pesable && !Number.isInteger(value)) ||
+          value < (product.es_pesable ? 0.001 : 1) ||
           value > product.stock_actual
         ) {
           quantityInput.value = String(quantity);

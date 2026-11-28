@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from .core.config import get_settings
 from .core.exceptions import ApplicationError
-from .routers import auth, inventario, productos, users, ventas
+from .routers import auth, caja, inventario, productos, users, ventas
 
 
 @asynccontextmanager
@@ -68,6 +68,11 @@ app.include_router(
     ventas.router,
     prefix="/api/ventas",
     tags=["Ventas"],
+)
+app.include_router(
+    caja.router,
+    prefix="/api/caja",
+    tags=["Caja"],
 )
 app.include_router(
     users.router,

@@ -6,9 +6,13 @@ from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import InsufficientStockError
+from ..core.exceptions import InvalidQuantityError
+from ..core.exceptions import NotFoundError
 from ..models.models import (
+    CajaTurno,
     DetalleVenta,
     InventoryMovementModel,
+    MovimientoCaja,
     Producto,
     Venta,
 )
@@ -31,7 +35,7 @@ class SaleService:
         venta_data: VentaCreate,
         usuario_id: int,
     ) -> Venta:
-        cantidades: dict[int, int] = defaultdict(int)
+        cantidades: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
         for detalle in venta_data.detalles:
             cantidades[detalle.producto_id] += detalle.cantidad
 
@@ -39,10 +43,30 @@ class SaleService:
             if not self.db.in_transaction():
                 self.db.begin()
 
+            turno = self.db.scalar(
+                select(CajaTurno)
+                .where(
+                    CajaTurno.usuario_apertura_id == usuario_id,
+                    CajaTurno.estado == "ABIERTO",
+                )
+                .with_for_update(),
+            )
+            if turno is None:
+                raise NotFoundError("Abrí un turno de caja antes de registrar ventas.")
+
             productos: dict[int, Producto] = {}
             for producto_id in sorted(cantidades):
                 producto = self.product_repo.get_by_id_for_update(producto_id)
                 cantidad = cantidades[producto_id]
+                for detalle in venta_data.detalles:
+                    if (
+                        detalle.producto_id == producto_id
+                        and not producto.es_pesable
+                        and detalle.cantidad != detalle.cantidad.to_integral_value()
+                    ):
+                        raise InvalidQuantityError(
+                            f"El producto {producto.id} se vende únicamente por unidades."
+                        )
                 if producto.stock_actual < cantidad:
                     raise InsufficientStockError(
                         producto_id,
@@ -56,7 +80,11 @@ class SaleService:
                 for detalle in venta_data.detalles
             ]
             total = sum(subtotales, start=Decimal("0.00"))
-            venta = Venta(total=total, usuario_id=usuario_id)
+            venta = Venta(
+                total=total,
+                usuario_id=usuario_id,
+                turno_caja=turno,
+            )
             for detalle in venta_data.detalles:
                 producto = productos[detalle.producto_id]
                 venta.detalles.append(
@@ -68,6 +96,17 @@ class SaleService:
                 )
 
             self.db.add(venta)
+            self.db.flush()
+            self.db.add(
+                MovimientoCaja(
+                    turno_id=turno.id,
+                    usuario_id=usuario_id,
+                    venta_id=venta.id,
+                    tipo="VENTA",
+                    monto=total,
+                    concepto=f"Venta #{venta.id}",
+                ),
+            )
             for producto_id, cantidad in cantidades.items():
                 producto = productos[producto_id]
                 self.product_repo.update_stock(
@@ -82,7 +121,6 @@ class SaleService:
                         quantity_changed=-cantidad,
                     )
                 )
-            self.db.flush()
             self.db.commit()
         except Exception:
             self.db.rollback()

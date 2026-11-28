@@ -58,7 +58,7 @@ class ProductRepository:
             ) from exc
         return producto
 
-    def update_stock(self, producto: Producto, nuevo_stock: int) -> Producto:
+    def update_stock(self, producto: Producto, nuevo_stock: object) -> Producto:
         producto.stock_actual = nuevo_stock
         self.db.flush()
         return producto

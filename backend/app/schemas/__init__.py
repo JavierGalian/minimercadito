@@ -1,9 +1,14 @@
 """Esquemas de entrada y salida de la API."""
 
 from .schemas import (
+    AperturaCajaCreate,
+    CajaTurnoResponse,
+    CierreCajaCreate,
     DetalleVentaCreate,
     DetalleVentaHistorialResponse,
     DetalleVentaResponse,
+    MovimientoCajaCreate,
+    MovimientoCajaResponse,
     ProductoCreate,
     ProductoResponse,
     ReporteVentasAnual,
@@ -26,4 +31,9 @@ __all__ = [
     "ReporteVentasMensual",
     "ReporteVentasPorMes",
     "ReporteVentasAnual",
+    "AperturaCajaCreate",
+    "CierreCajaCreate",
+    "MovimientoCajaCreate",
+    "MovimientoCajaResponse",
+    "CajaTurnoResponse",
 ]

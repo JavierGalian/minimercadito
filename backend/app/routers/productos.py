@@ -70,7 +70,7 @@ def actualizar_stock_producto(
 ) -> ProductoResponse:
     return ProductService(db).update_stock(
         product_id,
-        datos.stock_actual,
+        datos,
         current_user.id,
     )
 
